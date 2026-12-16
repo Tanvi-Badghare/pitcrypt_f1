@@ -1,5 +1,35 @@
 import os
 import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+print("\n========== IMPORT DIAGNOSTICS ==========")
+print("APP FILE:", Path(__file__).resolve())
+print("PROJECT ROOT:", PROJECT_ROOT)
+print("CURRENT DIRECTORY:", os.getcwd())
+print("PYTHON:", sys.executable)
+print("SYS.PATH:")
+for path in sys.path:
+    print("  ", path)
+
+print("PERFORMANCE EXISTS:", (PROJECT_ROOT / "performance").is_dir())
+print("INIT EXISTS:", (PROJECT_ROOT / "performance" / "__init__.py").is_file())
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+print("FINAL ROOT IN SYS.PATH:", str(PROJECT_ROOT) in sys.path)
+
+import performance
+print("PERFORMANCE IMPORTED FROM:", performance.__file__)
+
+from performance.lap_analysis import LapAnalyzer
+print("LAP ANALYZER IMPORT: SUCCESS")
+print("=======================================\n")
+
+import os
+import sys
 import time
 import json as _json
 import streamlit as st
@@ -420,8 +450,29 @@ with col_status:
         f"### {status_color} Pipeline: {pipeline_status}"
     )
 
-    st.markdown(
-        f"*{datetime.now(timezone.utc).strftime('%H:%M:%S UTC')}*"
+    # Render the clock in the viewer's browser timezone (not the server timezone).
+    import streamlit.components.v1 as components
+    components.html(
+        """
+        <div id="pitcrypt-local-clock"
+             style="color:#aaaaaa;font:italic 14px sans-serif;text-align:right;">
+          Detecting viewer timezone…
+        </div>
+        <script>
+        (function () {
+          const el = document.getElementById("pitcrypt-local-clock");
+          function update() {
+            const now = new Date();
+            const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
+            el.textContent = now.toLocaleTimeString() + " · " + zone;
+          }
+          update();
+          setInterval(update, 1000);
+        })();
+        </script>
+        """,
+        height=28,
+        scrolling=False,
     )
 
 st.divider()
@@ -3533,12 +3584,10 @@ else:
                 or default_label
             ),
 
+            # Store an unambiguous UTC timestamp; format it for each viewer
+            # when displaying run history.
             'timestamp':
-                datetime.now(
-                    timezone.utc
-                ).strftime(
-                    '%H:%M:%S UTC'
-                ),
+                datetime.now(timezone.utc).isoformat(),
 
             'team':
                 TEAM_CONFIG[team]['name'],
@@ -3661,15 +3710,31 @@ else:
         )
 
         if start_ts:
-            session_started = datetime.fromtimestamp(
-                start_ts,
-                tz=timezone.utc,
-            ).strftime('%H:%M:%S UTC')
+            # JavaScript converts the UTC epoch to the browser's local timezone.
+            import streamlit.components.v1 as components
+            components.html(
+                f"""
+                <div id="pitcrypt-session-start"
+                     style="color:#aaaaaa;font:13px sans-serif;">
+                  Session started: converting to viewer's local time…
+                </div>
+                <script>
+                (function () {{
+                  const el = document.getElementById("pitcrypt-session-start");
+                  const ts = {float(start_ts) * 1000};
+                  const date = new Date(ts);
+                  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
+                  el.textContent = "Session started: " + date.toLocaleTimeString()
+                    + " · " + zone;
+                }})();
+                </script>
+                """,
+                height=24,
+                scrolling=False,
+            )
         else:
-            session_started = '—'
+            st.caption("Session started: —")
 
         st.caption(
-            f"Session started: {session_started}"
-            f" · Total processed: "
-            f"{st.session_state.packets_processed}"
+            f"Total processed: {st.session_state.packets_processed}"
         )
