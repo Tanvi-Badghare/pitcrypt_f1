@@ -1,4 +1,4 @@
- <div align="center">
+<div align="center">
 
 <img src="dashboard/assets/logo.png" alt="PitCrypt-F1 Logo" width="180"/>
 
@@ -6,15 +6,19 @@
 
 ### Zero-Trust Security Framework for Formula 1 Telemetry Streams
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python)](https://python.org)
+[![Python](https://img.shields.io/badge/Python-3.11%2B_(tested_3.13)-blue?logo=python)](https://python.org)
 [![Rust](https://img.shields.io/badge/Rust-ZKP_Module-orange?logo=rust)](https://rust-lang.org)
-[![Tests](https://img.shields.io/badge/Tests-422_passing-success?logo=pytest)](#test-coverage)
+[![Tests](https://img.shields.io/badge/Tests-438_passing-success?logo=pytest)](#test-coverage)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 [![Status](https://img.shields.io/badge/Status-Active_Development-blue)](#project-status)
 
 **Car Producer → Relay Node → FIA Validator → Audit Trail**
 
 A telemetry security prototype combining cryptographic authentication, authenticated encryption, replay protection, anomaly detection, access control, and telemetry analysis using real F1-derived data.
+
+**[Read the design write-up](docs/WRITEUP.md)** · [Results](#measured-results) · [Quick start](#quick-start)
+
+<img src="docs/images/architecture.png" alt="PitCrypt-F1 architecture: car producer, relay node, validator and audit trail" width="820"/>
 
 </div>
 
@@ -42,6 +46,22 @@ The repository includes Python tests, attack simulations, security documentation
 
 ---
 
+## Measured Results
+
+All figures come from one machine (Windows 11, AMD Ryzen 7 5700U, 15.3 GB RAM, Python 3.13) and describe the pure-Python reference pipeline, not a distributed deployment.
+
+| Measurement | Result |
+|---|---|
+| Automated tests | 438 passed, 0 failed, in 641.79 s (10 min 41 s) |
+| End-to-end latency per packet | 0.445 ms mean of five runs of 2,000 packets (run means 0.428 to 0.458 ms); p95 0.47 to 0.66 ms per run |
+| Largest stage | Signature verification, 0.258 ms (58% of the mean) |
+| Data used | Cached real 2025 FastF1 telemetry (Bahrain race), no failed packets |
+| Throughput | Re-run in progress; not reported yet |
+
+Absolute latency varies with machine state (an earlier set of runs on the same laptop gave 0.67 to 0.72 ms), so read it as a range. Details and caveats are in the [write-up](docs/WRITEUP.md).
+
+---
+
 ## Security Architecture
 
 ### Cryptographic stack
@@ -53,8 +73,8 @@ The repository includes Python tests, attack simulations, security documentation
 | Authenticated encryption | ChaCha20-Poly1305 | RFC 8439 |
 | Digital signatures | Ed25519 | RFC 8032 |
 | Hashing | SHA-256 | FIPS 180-4 |
-| Commitment verification | Python hash-commitment mode; Rust Pedersen implementation | ADR-002 |
-| Range proofs | Bulletproofs in the Rust ZKP module | Bünz et al., 2018 |
+| Commitment verification | SHA-256 hash commitment in the Python pipeline (not a zero-knowledge proof); Pedersen commitments in the separate Rust module, not yet integrated | ADR-002 |
+| Range proofs | Bulletproofs in the Rust module only, not yet integrated with the Python pipeline | Bünz et al., 2018 |
 
 The Python implementation uses the PyCA `cryptography` library for its supported cryptographic operations.
 
@@ -92,7 +112,8 @@ The listed primitives have established cryptographic specifications, but overall
 │ Decrypt → SignatureVerifier → Header/Metadata Consistency    │
 │                                      │                       │
 │                                      ▼                       │
-│                         SequenceChecker → ZKPVerifier        │
+│                  SequenceChecker → CommitmentVerifier         │
+│                              (SHA-256 hash commitment)       │
 │                                      │                       │
 │                                      ▼                       │
 │                         Accept / Reject / Flag                │
@@ -212,17 +233,17 @@ The results should be evaluated against the configured policy and the assertions
 The most recent full-project test run completed successfully:
 
 ```text
-422 passed in 448.30s (0:07:28)
+438 passed in 641.79s (0:10:41)
 ```
 
-That run reported zero failures and zero skipped tests.
+That run reported no failures. The runtime is from a laptop and varies with machine load.
 
 The suite includes tests across the car producer, relay, validator, IAM, and related project modules. The exact count may change as tests are added or modified.
 
-Run the complete suite from the repository root:
+Run the complete suite from the repository root. The flags skip folders of saved run output that would otherwise break test collection:
 
 ```bash
-python -m pytest -q
+python -m pytest -q -p no:doctest --ignore=report_results --ignore=scripts
 ```
 
 Run the packet-integrity tests:
@@ -250,7 +271,7 @@ The packet-integrity tests cover:
 
 Other existing tests cover replay handling, validator sequencing, audit events, and additional project functionality.
 
-**Passing tests demonstrate the behaviour exercised by those tests, not proof of complete security.** Further work should expand adversarial cases, validate key-rotation and failure behaviour, test Rust integration, and benchmark runtime performance.
+**Passing tests demonstrate the behaviour exercised by those tests, not proof of complete security.** Further work should expand adversarial cases, validate key-rotation and failure behaviour, test Rust integration, and extend benchmarking to throughput under documented workloads.
 
 ---
 
@@ -268,7 +289,7 @@ Other existing tests cover replay handling, validator sequencing, audit events, 
 Replace the repository URL below with the actual public GitHub URL if you are cloning from a fork.
 
 ```bash
-git clone https://github.com/<your-username>/pitcrypt-f1.git
+git clone https://github.com/Tanvi-Badghare/pitcrypt_f1
 cd pitcrypt-f1
 
 python -m venv f1env
@@ -332,7 +353,16 @@ streamlit run dashboard/app.py
 ### Run tests
 
 ```bash
-python -m pytest -q
+python -m pytest -q -p no:doctest --ignore=report_results --ignore=scripts
+```
+
+### Run benchmarks
+
+Point FastF1 at the project cache first. Without it the benchmark falls back to synthetic telemetry.
+
+```powershell
+$env:FASTF1_CACHE = (Resolve-Path cache).Path
+python benchmarks/benchmark_latency.py --iterations 2000 --warmup 100 --circuit "Bahrain International Circuit"
 ```
 
 ### Generate or process telemetry data
@@ -426,10 +456,17 @@ pitcrypt_f1/
 │   ├── assets/
 │   └── components/
 │
+├── benchmarks/
+│   ├── benchmark_latency.py
+│   ├── benchmark_throughput.py
+│   └── results/
+│
 ├── architecture/
 │   └── adr/
 │
 ├── docs/
+│   ├── WRITEUP.md
+│   └── images/
 │
 └── data/                 # Local/generated data; typically gitignored
     ├── raw/
@@ -457,6 +494,7 @@ The ADRs describe architectural decisions and intended controls. They do not imp
 
 | Document | Description |
 |---|---|
+| [Design Write-up](docs/WRITEUP.md) | Problem, design decisions, results and limitations in one read |
 | [Threat Model](docs/THREAT_MODEL.md) | STRIDE analysis and documented threats |
 | [MITRE ATT&CK Mapping](docs/MITRE_ATTACK_MAPPING.md) | Mapping of selected ATT&CK techniques to controls |
 | [Threat Intelligence](docs/THREAT_INTELLIGENCE.md) | Threat actors, CVEs, and attack context |
@@ -487,14 +525,14 @@ The ADRs describe architectural decisions and intended controls. They do not imp
 | Driver and lap filtering | Implemented for supported data paths |
 | Corner lookup | Further validation and refinement |
 | Rust ZKP module | Integration and verification work remains |
-| Performance benchmarking | Planned / requires measured results |
+| Performance benchmarking | Latency measured (five 2,000-packet runs); throughput re-run pending |
 | Independent security review | Not yet established |
 | Research paper | Planned |
 
 ### Next engineering milestones
 
 1. Expand adversarial tests for malformed packets, replay edge cases, key rotation, and session isolation.
-2. Benchmark throughput, median latency, p95 latency, and packet-loss behaviour under documented workloads.
+2. Re-run the throughput benchmark on cached real telemetry, and measure packet-loss behaviour under documented workloads.
 3. Complete and test the Rust ZKP integration.
 4. Verify dashboard behaviour against actual validator outcomes.
 5. Document limitations and reproducible test/benchmark procedures.
