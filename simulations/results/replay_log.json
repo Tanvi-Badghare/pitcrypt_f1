@@ -1,9 +1,9 @@
 {
   "simulation": "replay_attack",
-  "timestamp": "2026-10-13T12:38:31.445256+00:00",
+  "timestamp": "2026-12-16T06:20:24.823657+00:00",
   "total": 5,
   "detected": 5,
-  "elapsed_s": 0.04,
+  "elapsed_s": 0.03,
   "results": [
     {
       "attack": "simple_replay",
